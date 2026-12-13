@@ -21,6 +21,8 @@ namespace DwmLutGUI
         private bool _isActive;
         private Key _toggleKey;
         private bool _autostartAsked;
+        private bool _fullscreenGames;
+        private List<string> _fullscreenPrograms = new List<string>();
 
         private readonly string _configPath;
 
@@ -44,6 +46,9 @@ namespace DwmLutGUI
 
             CanApply = !Injector.NoDebug;
             MonitorData.StaticPropertyChanged += MonitorDataOnStaticPropertyChanged;
+
+            // The LUT may still be active from an earlier run, with no Apply to follow.
+            if (IsActive) RouteFullscreenGames();
         }
 
         private void MonitorDataOnStaticPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -90,12 +95,15 @@ namespace DwmLutGUI
             var xElem = new XElement("monitors",
                 new XAttribute("lut_toggle", _toggleKey),
                 new XAttribute("autostart_asked", _autostartAsked),
+                new XAttribute("fullscreen_games", _fullscreenGames),
                 _allMonitors.Select(x =>
                     new XElement("monitor", new XAttribute("path", x.DevicePath),
                         new XAttribute("name", x.Name),
                         x.SdrLutPath != null ? new XAttribute("sdr_lut", x.SdrLutPath) : null,
                         x.HdrLutPath != null ? new XAttribute("hdr_lut", x.HdrLutPath) : null,
-                        x.SdrLuts != null ? new XElement("sdr_luts", x.SdrLuts.Select(s => new XElement("sdr_lut", s))) : null)));
+                        x.SdrLuts != null ? new XElement("sdr_luts", x.SdrLuts.Select(s => new XElement("sdr_lut", s))) : null)),
+                new XElement("fullscreen_programs",
+                    _fullscreenPrograms.Select(x => new XElement("program", x))));
 
             xElem.Save(_configPath);
 
@@ -154,6 +162,57 @@ namespace DwmLutGUI
             get => _autostartAsked;
         }
 
+        /// <summary>
+        /// Applies the LUT to games in exclusive fullscreen too. A game reads the Windows
+        /// setting behind this when it starts, so a running game has to be restarted.
+        /// </summary>
+        public bool FullscreenGamesEnabled
+        {
+            set
+            {
+                if (value == _fullscreenGames) return;
+                _fullscreenGames = value;
+
+                if (value)
+                {
+                    RouteFullscreenGames();
+                }
+                else
+                {
+                    FullscreenGames.Restore(_fullscreenPrograms);
+                    _fullscreenPrograms.Clear();
+                }
+
+                OnPropertyChanged();
+                SaveFullscreenConfig();
+            }
+            get => _fullscreenGames;
+        }
+
+        private void RouteFullscreenGames()
+        {
+            if (!_fullscreenGames) return;
+
+            var changed = FullscreenGames.RouteThroughDwm();
+            if (changed.Count == 0) return;
+
+            _fullscreenPrograms = _fullscreenPrograms.Union(changed, StringComparer.OrdinalIgnoreCase).ToList();
+            SaveFullscreenConfig();
+        }
+
+        // The fullscreen setting takes effect at once, so saving it must not leave the LUT
+        // setup marked as "(changed)" and waiting for Apply.
+        private void SaveFullscreenConfig()
+        {
+            var lutsChanged = _configChanged;
+            SaveConfig();
+            if (lutsChanged) return;
+
+            _activeConfig = _lastConfig;
+            UpdateConfigChanged();
+            UpdateActiveStatus();
+        }
+
         public bool IsActive
         {
             set
@@ -176,9 +235,14 @@ namespace DwmLutGUI
             _allMonitors.Clear();
             Monitors.Clear();
             List<XElement> config = null;
+            _fullscreenGames = true;
+            _fullscreenPrograms.Clear();
             if (File.Exists(_configPath))
             {
-                config = XElement.Load(_configPath).Descendants("monitor").ToList();
+                var root = XElement.Load(_configPath);
+                config = root.Descendants("monitor").ToList();
+                _fullscreenGames = (string)root.Attribute("fullscreen_games") != "false";
+                _fullscreenPrograms = root.Descendants("program").Select(x => x.Value).ToList();
                 try
                 {
                     _toggleKey = (Key)Enum.Parse(typeof(Key), (string)XElement.Load(_configPath).Attribute("lut_toggle"));
@@ -274,6 +338,7 @@ namespace DwmLutGUI
                     string.IsNullOrEmpty(monitor.SdrLutPath) && string.IsNullOrEmpty(monitor.HdrLutPath)))
             {
                 Injector.Inject(Monitors);
+                RouteFullscreenGames();
             }
 
             _activeConfig = _lastConfig;

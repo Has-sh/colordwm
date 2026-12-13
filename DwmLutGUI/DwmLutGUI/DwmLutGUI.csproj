@@ -103,6 +103,7 @@
     </Compile>
     <Compile Include="Injector.cs" />
     <Compile Include="Analytics.cs" />
+    <Compile Include="FullscreenGames.cs" />
     <Compile Include="KeyboardUtils.cs" />
     <Compile Include="MainViewModel.cs" />
     <Compile Include="MainWindow.xaml.cs">

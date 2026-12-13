@@ -47,6 +47,11 @@
                         Content="Clear"
                         Width="75" Click="HdrLutClear_Click" />
                 <ComboBox x:Name="ToggleKeyCombo" Grid.Row="2" Grid.Column="0" Text="Toggle Key" SelectedItem="{Binding ToggleKey}" />
+                <CheckBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Margin="6,6,0,0" VerticalAlignment="Center"
+                          Foreground="{StaticResource ForegroundBrush}"
+                          IsChecked="{Binding FullscreenGamesEnabled}"
+                          Content="Apply in exclusive fullscreen games"
+                          ToolTip="Turns off &quot;Disable fullscreen optimizations&quot; for your games, so they go through DWM. Restart a running game to see it." />
             </Grid>
             <Grid DockPanel.Dock="Bottom">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">

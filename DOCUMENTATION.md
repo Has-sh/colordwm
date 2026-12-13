@@ -18,6 +18,7 @@ If you only want to install and use the app, the [README](README.md) is enough.
 | `DwmLutGUI/` | The control app. WPF, .NET Framework 4.8, x64, runs as administrator. It copies files, injects, shows the monitor list, saves `config.xml`, runs the tray icon, sets autostart and asks about the counter. |
 | `DwmLutGUI/Injector.cs` | Every part that touches another process: staging paths, permissions, `LoadLibrary` injection, remote calls, unload and cleanup of old versions. |
 | `DwmLutGUI/MainViewModel.cs` | The monitor list, saving `config.xml`, the toggle key. |
+| `DwmLutGUI/FullscreenGames.cs` | Clears and restores the "Disable fullscreen optimizations" setting of games, so they stay on the DWM path. See section 7. |
 | `DwmLutGUI/Analytics.cs` | The optional install counter, the consent flag, the environment override. |
 | `server/` | A small Go service that counts installs and active users. It writes one JSON line per event and keeps no database. |
 
@@ -195,6 +196,21 @@ DWM stops presenting it.
 
 **Cost.** A composed game costs GPU time and adds some delay, since DWM draws every frame
 again. There is no way to have the shader without it.
+
+**Exclusive fullscreen.** There is one more way around the shader. Windows 11 runs an
+exclusive fullscreen game through DWM by default (fullscreen optimizations), so the
+mechanisms above cover it. If "Disable fullscreen optimizations" is ticked for the program,
+the game takes exclusive ownership of the display instead. DWM then draws nothing at all, and
+no hook inside `dwm.exe` can help.
+
+That checkbox is the flag `DISABLEDXMAXIMIZEDWINDOWEDMODE` in
+`HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`, one value per
+program. `FullscreenGames.cs` removes it on Apply and keeps the program's other flags. The
+changed programs are listed in `config.xml` under `fullscreen_programs`, and unticking the
+option puts the flag back. The app never touches the game process or its files.
+
+To check a game, call `D3DKMTCheckVidPnExclusiveOwnership` while it is in front.
+`STATUS_GRAPHICS_PRESENT_OCCLUDED` means it owns the display and the LUT is skipped.
 
 ---
 

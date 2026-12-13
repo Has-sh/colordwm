@@ -33,6 +33,7 @@ may flicker once while DWM rebuilds.
 ## Usage
 
 - **Toggle key.** `Pause` by default. Switches the LUT on and off so you can compare.
+- **Fullscreen games.** On by default. *Apply in exclusive fullscreen games* clears the Windows setting "Disable fullscreen optimizations" for your programs, because a game with that setting skips DWM. Restart a running game to see it. Untick it to put the setting back.
 - **HDR.** Turn HDR on for that monitor, then assign the HDR LUT. It is stored apart from the SDR one.
 - **Autostart.** Creates the scheduled task `DwmLutGUI_Autostart`, which applies your setup at logon.
 - **Command line.** `-apply`, `-minimize`, `-disable`, `-exit`. For example, `DwmLutGUI.exe -disable -exit` restores the normal desktop from a shortcut.
@@ -60,7 +61,7 @@ do, press Apply and open an issue with `C:\DWMLOG\dwm.log`, working or not.
 | Problem | Fix |
 |---|---|
 | **"Failed to load or initialize the LUT hook DLL"** | Your Windows build is newer than the offsets. Open an issue with your `winver` output and the log. |
-| **No effect in games or fullscreen video** | True exclusive fullscreen skips DWM, so nothing can be applied. Use borderless instead. |
+| **No effect in games or fullscreen video** | Tick **Apply in exclusive fullscreen games**, press **Apply** and restart the game. Very old games that still take over the display skip DWM: use borderless for those. |
 | **Games feel slower with the LUT on** | Expected to a degree. The LUT needs DWM to draw every frame of the game, which costs some GPU time and delay, most on integrated graphics. Press **Disable** for games where that matters more than colour. |
 | **Wrong LUT, or colours too strong** | Monitor order changed, or HDR and SDR are mixed up. Assign both columns and press **Apply** again. |
 | **Desktop stays tinted after closing** | Run `DwmLutGUI.exe -disable -exit`, or sign out and back in. |
