@@ -806,6 +806,59 @@ static std::mutex g_lutTargetsMutex;
 
 static const ULONGLONG LUT_TARGET_TTL_MS = 5000;
 
+// Contexts whose monitor has no LUT, so their games may go straight to the
+// screen. "Not known to be active" is not good enough for that decision: a
+// context is unknown when it is new (every mode change makes one) and after its
+// LUT entry expired behind a still picture such as a loading screen. If a game
+// is handed to the screen at that point DWM stops presenting it, so nothing
+// ever takes it back. Only a context that has reported "no LUT" for a while
+// counts, which also keeps a single failed lookup from deciding it.
+struct NoLutContext
+{
+	void* context;
+	ULONGLONG firstSeen;
+	ULONGLONG lastSeen;
+};
+
+static const ULONGLONG NO_LUT_CONFIRM_MS = 250;
+static NoLutContext g_noLutContexts[16];
+
+static void NoteContextWithoutLut(void* context)
+{
+	std::lock_guard<std::mutex> lock(g_lutTargetsMutex);
+	ULONGLONG now = GetTickCount64();
+	NoLutContext* slot = &g_noLutContexts[0];
+	for (NoLutContext& entry : g_noLutContexts)
+	{
+		if (entry.context == context)
+		{
+			slot = &entry;
+			break;
+		}
+		if (entry.lastSeen < slot->lastSeen) slot = &entry;
+	}
+	if (slot->context != context || now - slot->lastSeen > LUT_TARGET_TTL_MS)
+	{
+		slot->context = context;
+		slot->firstSeen = now;
+	}
+	slot->lastSeen = now;
+}
+
+static bool IsContextWithoutLut(void* context)
+{
+	std::lock_guard<std::mutex> lock(g_lutTargetsMutex);
+	ULONGLONG now = GetTickCount64();
+	for (NoLutContext& entry : g_noLutContexts)
+	{
+		if (entry.context != context) continue;
+		if (now - entry.lastSeen > LUT_TARGET_TTL_MS || entry.lastSeen - entry.firstSeen < NO_LUT_CONFIRM_MS) return false;
+		entry.lastSeen = now;
+		return true;
+	}
+	return false;
+}
+
 bool IsLUTActive(void* target)
 {
 	std::lock_guard<std::mutex> lock(g_lutTargetsMutex);
@@ -831,6 +884,10 @@ void SetLUTActive(void* target)
 {
 	std::lock_guard<std::mutex> lock(g_lutTargetsMutex);
 	ULONGLONG now = GetTickCount64();
+	for (NoLutContext& entry : g_noLutContexts)
+	{
+		if (entry.context == target) entry = {};
+	}
 	for (int i = 0; i < numLutTargets; i++)
 	{
 		if (lutTargets[i].context == target)
@@ -1474,6 +1531,7 @@ void UninitializeStuff()
 		free(lutTargets);
 		lutTargets = NULL;
 		numLutTargets = 0;
+		ZeroMemory(g_noLutContexts, sizeof g_noLutContexts);
 	}
 	// Counters must be cleared too, otherwise a second UninitializeStuff (or a
 	// stale render callback) walks freed memory.
@@ -1515,6 +1573,7 @@ bool RenderLUT(void* cOverlayContext, ID3D11Texture2D* backBuffer, struct tagREC
 		char message[256];
 		sprintf(message, "LUT not found for index %d", index);
 		LOG_ONLY_ONCE(message)
+		NoteContextWithoutLut(cOverlayContext);
 		return false;
 	}
 
@@ -2100,6 +2159,86 @@ bool COverlayContext_IsCandidateDirectFlipCompatible_hook(void* self, void* a2, 
 	return COverlayContext_IsCandidateDirectFlipCompatible_orig(self, a2, a3, a4, a5, a6, a7, a8);
 }
 
+// COverlayContext::CheckAndRecordOverlayCandidate (25H2)
+//
+// IsCandidateDirectFlipCompatible is only the first of two routes to the
+// screen. When it returns false, its caller still records a fullscreen surface
+// as an overlay plane candidate as long as nothing is drawn on top of it
+// ("direct flip on MPO"), and OverlayTestMode=5 does not stop that route. The
+// game is then scanned out directly while DWM keeps presenting an empty
+// back buffer, so the LUT lands on pixels nobody sees. Both routes are set up
+// only inside this function, so recording nothing here keeps the game composed.
+//
+// S_OK without a recorded candidate is the function's own early exit, and the
+// only caller reads nothing but the HRESULT.
+typedef long (COverlayContext_CheckAndRecordOverlayCandidate_t)(void*, void*, void*, void*, void*, void*, void*, void*,
+	void*, void*, int, unsigned int, bool);
+
+COverlayContext_CheckAndRecordOverlayCandidate_t* COverlayContext_CheckAndRecordOverlayCandidate_orig = NULL;
+
+long COverlayContext_CheckAndRecordOverlayCandidate_hook(void* self, void* visual, void* a3, void* surfaceInfo,
+	void* swapChain, void* a6, void* a7, void* a8, void* cornerRects, void* matrix, int rotation, unsigned int a12,
+	bool a13)
+{
+	if (!g_shuttingDown && numLuts > 0 && !IsContextWithoutLut(self))
+	{
+		return S_OK;
+	}
+	return COverlayContext_CheckAndRecordOverlayCandidate_orig(self, visual, a3, surfaceInfo, swapChain, a6, a7, a8,
+		cornerRects, matrix, rotation, a12, a13);
+}
+
+// Start of the function that contains `address`, from the module's unwind data.
+static unsigned char* FindFunctionStart(unsigned char* address)
+{
+	DWORD64 imageBase = 0;
+	PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry((DWORD64)address, &imageBase, NULL);
+	for (int depth = 0; entry != NULL && depth < 32; depth++)
+	{
+		const unsigned char* unwind = (const unsigned char*)imageBase + entry->UnwindData;
+		if (((unwind[0] >> 3) & UNW_FLAG_CHAININFO) == 0)
+		{
+			return (unsigned char*)imageBase + entry->BeginAddress;
+		}
+		// The parent entry follows the unwind codes, which are padded to an
+		// even count.
+		entry = (PRUNTIME_FUNCTION)(unwind + 4 + 2 * ((unwind[2] + 1) & ~1));
+	}
+	return NULL;
+}
+
+// IsCandidateDirectFlipCompatible is private and has exactly one caller, which
+// is CheckAndRecordOverlayCandidate. Following that call survives builds that
+// change the prologue. Anything other than one call means the layout is not the
+// one described above, so report nothing instead of guessing.
+static unsigned char* FindOnlyCallingFunction(HMODULE module, const unsigned char* target)
+{
+	__try
+	{
+		unsigned char* base = (unsigned char*)module;
+		IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+		IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+		unsigned char* call = NULL;
+		for (WORD s = 0; s < nt->FileHeader.NumberOfSections; s++, section++)
+		{
+			if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0 || section->Misc.VirtualSize < 5) continue;
+			unsigned char* start = base + section->VirtualAddress;
+			unsigned char* last = start + section->Misc.VirtualSize - 5;
+			for (unsigned char* p = start; p <= last; p++)
+			{
+				if (*p != 0xE8 || p + 5 + *(UNALIGNED int*)(p + 1) != target) continue;
+				if (call != NULL) return NULL;
+				call = p;
+			}
+		}
+		return call != NULL ? FindFunctionStart(call) : NULL;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		return NULL;
+	}
+}
+
 typedef bool (COverlayContext_OverlaysEnabled_t)(void*);
 
 COverlayContext_OverlaysEnabled_t* COverlayContext_OverlaysEnabled_orig  = NULL;
@@ -2407,6 +2546,14 @@ static DWORD RunDwmInit()
 					LOG_ONLY_ONCE("MH_Initialize failed")
 					return 1;
 				}
+				// Looked up before any hook is created, because MH_CreateHook
+				// replaces the _orig pointers with trampolines.
+				if (isWindows11_25h2)
+				{
+					COverlayContext_CheckAndRecordOverlayCandidate_orig =
+						(COverlayContext_CheckAndRecordOverlayCandidate_t*)FindOnlyCallingFunction(dwmcore,
+							(const unsigned char*)COverlayContext_IsCandidateDirectFlipCompatible_orig_24h2);
+				}
 				if (!isWindows11_24h2 && !isWindows11_25h2)
 					MH_CreateHook((PVOID)COverlayContext_Present_orig, (PVOID)COverlayContext_Present_hook,
 								  (PVOID*)&COverlayContext_Present_orig);
@@ -2422,6 +2569,20 @@ static DWORD RunDwmInit()
 					MH_CreateHook((PVOID)COverlayContext_IsCandidateDirectFlipCompatible_orig_24h2,
 						(PVOID)COverlayContext_IsCandidateDirectFlipCompatible_hook_24h2,
 						(PVOID*)&COverlayContext_IsCandidateDirectFlipCompatible_orig_24h2);
+
+				if (isWindows11_25h2)
+				{
+					if (COverlayContext_CheckAndRecordOverlayCandidate_orig &&
+						MH_CreateHook((PVOID)COverlayContext_CheckAndRecordOverlayCandidate_orig,
+							(PVOID)COverlayContext_CheckAndRecordOverlayCandidate_hook,
+							(PVOID*)&COverlayContext_CheckAndRecordOverlayCandidate_orig) == MH_OK)
+					{
+						LOG_ONLY_ONCE("Hooked COverlayContext::CheckAndRecordOverlayCandidate")
+					}
+					else {
+						LOG_ONLY_ONCE("FAILED to hook COverlayContext::CheckAndRecordOverlayCandidate: fullscreen games may bypass the LUT")
+					}
+				}
 
 				if (CWindowContext_IsCandidateDirectFlipCompatible_orig)
 				{

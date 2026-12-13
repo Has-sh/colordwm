@@ -131,6 +131,11 @@ scans `dwmcore.dll` for byte patterns, using a mask so some bytes can be wildcar
 2. `COverlayContext::OverlaysEnabled`. This gives the function and, from its RIP-relative displacement, the address of `g_pOverlayTestMode`.
 3. The promotion functions: `CWindowContext::IsCandidateDirectFlipCompatible`, `CCompSwapChain::IsCandidateDirectFlipCompatible`, `CCompVisual::IsCandidateForPromotion`, and on some builds `CCompSwapChain::IsCandidateIndependentFlipCompatible`.
 
+`COverlayContext::CheckAndRecordOverlayCandidate` (25H2) is found without a pattern. It is the
+only caller of `COverlayContext::IsCandidateDirectFlipCompatible`, so the hook looks for that
+one call and takes the start of the function around it from the unwind data. If there is not
+exactly one call, it hooks nothing and says so in the log.
+
 Setup only succeeds when the required functions were found. Everything else goes to the
 log.
 
@@ -166,12 +171,30 @@ Windows can send a window's image straight to a display plane. This is called MP
 DirectFlip. When that happens, the pixel shader never runs, so the LUT is skipped without any
 error. Users notice it in games and fullscreen video, because that is where it happens most.
 
-Two things stop it:
+Three things stop it:
 
-- **`g_pOverlayTestMode = 5`.** Set when the hook starts, put back to `0` when it stops. It is the same switch NVIDIA and other tools use to keep the composed path alive. On 25H2 this is the main mechanism, because the promotion hooks there are fragile.
+- **`g_pOverlayTestMode = 5`.** Set when the hook starts, put back to `0` when it stops. It is the same switch NVIDIA and other tools use to keep the composed path alive. It turns off MPO, but on 25H2 it does not stop a fullscreen game, see below.
 - **The promotion functions return `false`** while a context has an active LUT, so DWM keeps the image on the composed path. The `COverlayContext::OverlaysEnabled` hook is only installed on builds where it was checked. On 25H2 it was removed, because it overwrote `rcx` in a small function and made DWM call `GetDeviceClipBox` with a NULL pointer.
+- **`COverlayContext::CheckAndRecordOverlayCandidate` records nothing** (25H2). This is what keeps fullscreen games on the composed path there.
 
-Either way, the result is the same: the shader runs.
+**Why 25H2 needs the third one.** `IsCandidateDirectFlipCompatible` is only the first of two
+routes to the screen. When it says no, its caller still records a fullscreen surface as an
+overlay plane candidate as long as nothing is drawn on top of it, and
+`OverlayTestMode = 5` does not stop that. The symptom is confusing: the hook runs on every
+frame, but on an empty back buffer, because the game goes to the screen directly. The LUT then
+shows up only while something covers the game, such as the volume pop-up. Both routes are set
+up only inside `CheckAndRecordOverlayCandidate`, so returning `S_OK` there without recording
+anything closes both. This was worked out on dwmcore 10.0.26100.9974 (build 26200). Other
+builds may differ, so check the log line in section 10.
+
+**Which contexts are blocked.** Every context, except one whose monitor has reported "no LUT"
+for 250 ms. Asking "does this context have an active LUT" is not enough. A context is new after
+each mode change, and its LUT entry expires after five seconds without a frame, for example
+behind a still loading screen. A game handed to the screen at that moment stays there, because
+DWM stops presenting it.
+
+**Cost.** A composed game costs GPU time and adds some delay, since DWM draws every frame
+again. There is no way to have the shader without it.
 
 ---
 
@@ -275,7 +298,9 @@ How to read the log:
 |---|---|
 | `dwmcore: ... base=... size=...` | The module was found, and its size is the expected one |
 | `DWM HOOK DLL INITIALIZATION. START LOGGING` | Every required function was found and the hooks are live |
-| `Set OverlayTestMode global to 5 in DWM memory` | Fullscreen protection is active |
+| `Set OverlayTestMode global to 5 in DWM memory` | MPO is turned off |
+| `Hooked COverlayContext::CheckAndRecordOverlayCandidate` | 25H2: fullscreen games stay on the composed path |
+| `FAILED to hook COverlayContext::CheckAndRecordOverlayCandidate` | 25H2: fullscreen games may bypass the LUT on this build |
 | `Present hook: no dirty rects, skipping` | Nothing to draw this frame. Normal. |
 | `LUT not found for index N` | The format was recognised, but no LUT was matched to that context |
 | `Hardware protected - unsetting LUT active` | Protected content. This is correct behaviour. |
@@ -356,7 +381,7 @@ This is the workflow, in order:
 3. Write a byte pattern for each required function, with wildcards over every displacement and immediate that changes between builds.
 4. Add a `versionInfo` check if this is a new branch. If the structures did not move, use the nearest existing branch instead.
 5. Recalculate the values in the table in section 6 by reading the context layout.
-6. Test: SDR and HDR, one and two monitors, windowed and fullscreen, Apply, apply again, Disable, logoff and logon.
+6. Test: SDR and HDR, one and two monitors, windowed and fullscreen, a fullscreen game with nothing drawn on top, Apply, apply again, Disable, logoff and logon.
 7. Attach the log to the pull request. A pattern change without a log cannot be reviewed.
 
 ---
@@ -391,7 +416,7 @@ broke" into a fix.
 | **`COverlayContext`** | DWM's structure for one screen output. Its `Present` function is where a frame is finished. |
 | **MPO** | Multi-Plane Overlay. A window's image is sent straight to the display hardware, skipping the normal composition step. |
 | **DirectFlip / IndependentFlip** | Other paths that skip composition. Both beat a simple LUT loader. |
-| **`OverlayTestMode`** | A DWM global that keeps images on the composed path. Set to 5 while the LUT is active. |
+| **`OverlayTestMode`** | A DWM global that turns off MPO. Set to 5 while the LUT is active. |
 | **`.cube`** | A text file format for 3D LUTs, used by Iridas and Resolve. A `LUT_3D_SIZE` line, then rows of RGB values. |
 | **Tetrahedral interpolation** | Reading a 3D LUT by splitting each cell into six tetrahedra. More accurate than trilinear. |
 | **Blue-noise dither** | Fine noise added before 8-bit output, so smooth gradients do not show steps. |
