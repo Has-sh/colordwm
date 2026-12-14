@@ -57,7 +57,20 @@ namespace DwmLutGUI
                 var args = Environment.GetCommandLineArgs().ToList();
                 args.RemoveAt(0);
 
-                if (args.Contains("-apply"))
+                _viewModel.ChargingChanged += FollowCharger;
+                _viewModel.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName != nameof(MainViewModel.OnlyWhileCharging) || !_viewModel.OnlyWhileCharging) return;
+                    UpdateAutostartTask();
+                    _viewModel.CheckCharging();
+                };
+
+                // With "Turn on when charging" the charger decides, not the autostart switch.
+                if (args.Contains("-apply") && _viewModel.OnlyWhileCharging)
+                {
+                    _viewModel.CheckCharging();
+                }
+                else if (args.Contains("-apply"))
                 {
                     Apply_Click(null, null);
                 }
@@ -162,6 +175,8 @@ namespace DwmLutGUI
                 ToggleKeyCombo.ItemsSource = keys;
 
                 Closing += MainWindow_Closing;
+                // Last, so that it does not hold up the LUT at log-on.
+                UpdateAutostartTask();
                 CheckAutostart();
                 CheckForUpdates();
             }
@@ -227,7 +242,7 @@ namespace DwmLutGUI
                     key?.DeleteValue("DwmLutGUI", false);
                 }
 
-                string taskName = "DwmLutGUI_Autostart";
+                string taskName = AutostartTask.Name;
                 string exePath = Assembly.GetExecutingAssembly().Location;
                 
                 if (exePath.EndsWith(".dll")) exePath = exePath.Replace(".dll", ".exe");
@@ -268,6 +283,32 @@ namespace DwmLutGUI
                 {
                     MessageBox.Show("Error managing autostart task: " + ex.Message);
                 }
+            }
+        }
+
+        private void FollowCharger(bool pluggedIn)
+        {
+            if (pluggedIn == _viewModel.IsActive) return;
+
+            if (pluggedIn)
+            {
+                Apply_Click(null, null);
+            }
+            else
+            {
+                Disable_Click(null, null);
+            }
+        }
+
+        private void UpdateAutostartTask()
+        {
+            try
+            {
+                AutostartTask.Update(_viewModel.OnlyWhileCharging);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not update the autostart task: " + ex.Message);
             }
         }
 

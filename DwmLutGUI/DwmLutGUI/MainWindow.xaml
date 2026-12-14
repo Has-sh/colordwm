@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:DwmLutGUI"
         mc:Ignorable="d"
-        Title="DwmLutGUI" Height="365" Width="600" MinHeight="200" MinWidth="300">
+        Title="DwmLutGUI" Height="390" Width="600" MinHeight="200" MinWidth="300">
     <Window.DataContext>
         <local:MainViewModel />
     </Window.DataContext>
@@ -16,6 +16,7 @@
         <DockPanel Margin="6" Background="{StaticResource BackgroundBrush}">
             <Grid DockPanel.Dock="Top" Margin="0,0,0,6" Background="{StaticResource BackgroundBrush}">
                 <Grid.RowDefinitions>
+                    <RowDefinition />
                     <RowDefinition />
                     <RowDefinition />
                     <RowDefinition />
@@ -52,6 +53,11 @@
                           IsChecked="{Binding FullscreenGamesEnabled}"
                           Content="Apply in exclusive fullscreen games"
                           ToolTip="Turns off &quot;Disable fullscreen optimizations&quot; for your games, so they go through DWM. Restart a running game to see it." />
+                <CheckBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Margin="6,6,0,0" VerticalAlignment="Center"
+                          Foreground="{StaticResource ForegroundBrush}"
+                          IsChecked="{Binding OnlyWhileCharging}"
+                          Content="Turn on when charging, off on battery"
+                          ToolTip="Applies the LUT when the charger is plugged in and disables it when you unplug. The program has to keep running in the tray." />
             </Grid>
             <Grid DockPanel.Dock="Bottom">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">

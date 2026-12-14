@@ -34,6 +34,7 @@ may flicker once while DWM rebuilds.
 
 - **Toggle key.** `Pause` by default. Switches the LUT on and off so you can compare.
 - **Fullscreen games.** On by default. *Apply in exclusive fullscreen games* clears the Windows setting "Disable fullscreen optimizations" for your programs, because a game with that setting skips DWM. Restart a running game to see it. Untick it to put the setting back.
+- **Charging.** Off by default. *Turn on when charging, off on battery* applies the LUT when the charger is plugged in and disables it when you unplug. Apply and Disable still work in between. The app has to keep running in the tray.
 - **HDR.** Turn HDR on for that monitor, then assign the HDR LUT. It is stored apart from the SDR one. Without an HDR LUT, the picture is left alone while HDR is on.
 - **Autostart.** Creates the scheduled task `DwmLutGUI_Autostart`, which applies your setup at logon.
 - **Command line.** `-apply`, `-minimize`, `-disable`, `-exit`. For example, `DwmLutGUI.exe -disable -exit` restores the normal desktop from a shortcut.

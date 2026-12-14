@@ -66,6 +66,7 @@
     <StartupObject>DwmLutGUI.App</StartupObject>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Data" />
@@ -103,8 +104,10 @@
     </Compile>
     <Compile Include="Injector.cs" />
     <Compile Include="Analytics.cs" />
+    <Compile Include="AutostartTask.cs" />
     <Compile Include="HdrDisplay.cs" />
     <Compile Include="RunningInstance.cs" />
+    <Compile Include="ChargingSwitch.cs" />
     <Compile Include="FullscreenGames.cs" />
     <Compile Include="KeyboardUtils.cs" />
     <Compile Include="MainViewModel.cs" />

@@ -19,6 +19,8 @@ If you only want to install and use the app, the [README](README.md) is enough.
 | `DwmLutGUI/Injector.cs` | Every part that touches another process: staging paths, permissions, `LoadLibrary` injection, remote calls, unload and cleanup of old versions. |
 | `DwmLutGUI/MainViewModel.cs` | The monitor list, saving `config.xml`, the toggle key. |
 | `DwmLutGUI/FullscreenGames.cs` | Clears and restores the "Disable fullscreen optimizations" setting of games, so they stay on the DWM path. See section 7. |
+| `DwmLutGUI/ChargingSwitch.cs` | Decides when plugging in or unplugging turns the LUT on or off. Reports changes only, so Apply and Disable still work in between. |
+| `DwmLutGUI/AutostartTask.cs` | Runs the autostart task at above normal priority, so the LUT does not wait for the other programs at log-on, and lets it run on battery. By default Windows ends a task's program when the charger is unplugged, which would leave the LUT on with nothing left to turn it off. |
 | `DwmLutGUI/HdrDisplay.cs` | Asks Windows whether HDR is on for a monitor. The program checks this every second. It takes the SDR LUT off while HDR is on, and puts it back after. |
 | `DwmLutGUI/RunningInstance.cs` | Keeps the tray icon when the program starts before the taskbar, and shows the window of the running program when it is started a second time. |
 | `DwmLutGUI/Analytics.cs` | The optional install counter, the consent flag, the environment override. |

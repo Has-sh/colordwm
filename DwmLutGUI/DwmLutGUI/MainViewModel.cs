@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Windows.Forms;
 using System.Windows.Input;
 using System.Xml;
 using System.Xml.Linq;
@@ -16,6 +17,9 @@ namespace DwmLutGUI
     {
         public event PropertyChangedEventHandler PropertyChanged;
 
+        /// <summary>Asks for the LUT to be turned on (true) or off because of the charger.</summary>
+        public event Action<bool> ChargingChanged;
+
         private string _activeText;
         private MonitorData _selectedMonitor;
         private bool _isActive;
@@ -23,6 +27,8 @@ namespace DwmLutGUI
         private bool _autostartAsked;
         private bool _fullscreenGames;
         private List<string> _fullscreenPrograms = new List<string>();
+        private bool _onlyWhileCharging;
+        private readonly ChargingSwitch _chargingSwitch = new ChargingSwitch();
 
         private readonly string _configPath;
         private bool _loadingMonitors;
@@ -106,6 +112,7 @@ namespace DwmLutGUI
                 new XAttribute("lut_toggle", _toggleKey),
                 new XAttribute("autostart_asked", _autostartAsked),
                 new XAttribute("fullscreen_games", _fullscreenGames),
+                new XAttribute("only_while_charging", _onlyWhileCharging),
                 _allMonitors.Select(x =>
                     new XElement("monitor", new XAttribute("path", x.DevicePath),
                         x.Name != null ? new XAttribute("name", x.Name) : null,
@@ -194,9 +201,32 @@ namespace DwmLutGUI
                 }
 
                 OnPropertyChanged();
-                SaveFullscreenConfig();
+                SaveProgramSettings();
             }
             get => _fullscreenGames;
+        }
+
+        /// <summary>Turns the LUT on when the charger is plugged in and off on battery.</summary>
+        public bool OnlyWhileCharging
+        {
+            set
+            {
+                if (value == _onlyWhileCharging) return;
+                _onlyWhileCharging = value;
+                _chargingSwitch.Reset();
+                OnPropertyChanged();
+                SaveProgramSettings();
+            }
+            get => _onlyWhileCharging;
+        }
+
+        public void CheckCharging()
+        {
+            if (!_onlyWhileCharging || !CanApply) return;
+
+            var pluggedIn = _chargingSwitch.Read(SystemInformation.PowerStatus.PowerLineStatus);
+            if (pluggedIn == false) _waitingForHdrOff = false;
+            if (pluggedIn != null) ChargingChanged?.Invoke((bool)pluggedIn);
         }
 
         private void RouteFullscreenGames()
@@ -207,12 +237,12 @@ namespace DwmLutGUI
             if (changed.Count == 0) return;
 
             _fullscreenPrograms = _fullscreenPrograms.Union(changed, StringComparer.OrdinalIgnoreCase).ToList();
-            SaveFullscreenConfig();
+            SaveProgramSettings();
         }
 
-        // The fullscreen setting takes effect at once, so saving it must not leave the LUT
-        // setup marked as "(changed)" and waiting for Apply.
-        private void SaveFullscreenConfig()
+        // These settings take effect at once, so saving them must not leave the LUT setup
+        // marked as "(changed)" and waiting for Apply.
+        private void SaveProgramSettings()
         {
             var lutsChanged = _configChanged;
             SaveConfig();
@@ -260,12 +290,14 @@ namespace DwmLutGUI
             List<XElement> config = null;
             _fullscreenGames = true;
             _fullscreenPrograms.Clear();
+            _onlyWhileCharging = false;
             if (File.Exists(_configPath))
             {
                 var root = XElement.Load(_configPath);
                 config = root.Descendants("monitor").ToList();
                 _fullscreenGames = (string)root.Attribute("fullscreen_games") != "false";
                 _fullscreenPrograms = root.Descendants("program").Select(x => x.Value).ToList();
+                _onlyWhileCharging = (string)root.Attribute("only_while_charging") == "true";
                 try
                 {
                     _toggleKey = (Key)Enum.Parse(typeof(Key), (string)XElement.Load(_configPath).Attribute("lut_toggle"));
@@ -437,7 +469,11 @@ namespace DwmLutGUI
                 return;
             }
 
-            if (!_configChanged)
+            // Unplugging a dock takes away a monitor and the charger together. That must not
+            // turn the LUT back on after the charger turned it off.
+            var offOnBattery = _onlyWhileCharging && !IsActive &&
+                               SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline;
+            if (!_configChanged && !offOnBattery)
             {
                 ReInject();
             }
@@ -446,6 +482,7 @@ namespace DwmLutGUI
         private void DispatcherTimer_Tick(object sender, EventArgs e)
         {
             UpdateActiveStatus();
+            CheckCharging();
             FollowHdr();
         }
 
