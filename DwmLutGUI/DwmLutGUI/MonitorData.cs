@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Windows.Input;
+using WindowsDisplayAPI.DisplayConfig;
 
 namespace DwmLutGUI
 {
@@ -44,6 +45,15 @@ namespace DwmLutGUI
         public string Name { get; }
         public string Connector { get; }
         public string Position { get; }
+
+        /// <summary>Null for a monitor that is not connected.</summary>
+        public PathDisplayTarget Target { get; set; }
+
+        public bool IsHdr { get; set; }
+
+        /// <summary>An SDR LUT gives wrong colours on an HDR picture, so HDR needs its own.</summary>
+        public bool HasLutToApply =>
+            !string.IsNullOrEmpty(HdrLutPath) || !IsHdr && !string.IsNullOrEmpty(SdrLutPath);
 
         public ObservableCollection<string> SdrLuts { get; set; }
         public ObservableCollection<string> HdrLuts { get; set; }

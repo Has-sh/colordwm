@@ -1276,11 +1276,14 @@ lutData* GetLUTDataFromCOverlayContext(void* context, bool hdr, int* out_index, 
 		}
 	}
 
-	if ((isWindows11_25h2 || isWindows11_24h2 || isWindows11) && GetPrimaryHdrContext() == context)
+	// A game can switch an HDR screen to SDR frames, and an HDR LUT is then still used. An
+	// SDR LUT must not be used on an HDR frame: it is made for other values and gives wrong
+	// colours. Without an HDR LUT, HDR is left alone.
+	if (!hdr && (isWindows11_25h2 || isWindows11_24h2 || isWindows11) && GetPrimaryHdrContext() == context)
 	{
 		for (int i = 0; i < numLuts; i++)
 		{
-			if (luts[i].left == left && luts[i].top == top && luts[i].isHdr != hdr)
+			if (luts[i].left == left && luts[i].top == top && luts[i].isHdr)
 			{
 				return remember(&luts[i], i);
 			}
@@ -1862,6 +1865,7 @@ static void ApplyLUTInPresent_24h2(void* self, void* overlaySwapChain, rectVec* 
 		bool success = false;
 
 		ID3D11Texture2D* backBuffer = GetBackBuffer_25H2(overlaySwapChain);
+		bool foundBackBuffer = backBuffer != NULL;
 		if (backBuffer)
 		{
 			if (ApplyLUTDirect(self, backBuffer, rectVec->start, rectVec->end - rectVec->start))
@@ -1872,7 +1876,9 @@ static void ApplyLUTInPresent_24h2(void* self, void* overlaySwapChain, rectVec* 
 			backBuffer->Release();
 		}
 
-		if (!success)
+		// The search below calls into unknown objects. It is only for builds where the back
+		// buffer was not found, not for a monitor that simply has no LUT.
+		if (!success && !foundBackBuffer)
 		{
 			if (g_DynamicSwapChainOffset != -1)
 			{

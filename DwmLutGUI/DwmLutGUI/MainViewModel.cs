@@ -27,6 +27,11 @@ namespace DwmLutGUI
         private readonly string _configPath;
         private bool _loadingMonitors;
 
+        // Which monitors had HDR on when the LUTs were last set up, and whether a LUT is only
+        // waiting for HDR to be turned off.
+        private string _hdrMonitors = "";
+        private bool _waitingForHdrOff;
+
         private bool _configChanged;
         private XElement _lastConfig;
         private XElement _activeConfig;
@@ -314,7 +319,7 @@ namespace DwmLutGUI
                 var sdrLutPaths = settings?.Element("sdr_luts")?.Elements("sdr_lut").Select(x => (string)x).ToList();
                 var hdrLutPaths = settings?.Element("hdr_luts")?.Elements("hdr_lut").Select(x => (string)x).ToList();
                 var monitor = new MonitorData(devicePath, path.DisplaySource.SourceId + 1, name, connector, position,
-                    sdrLutPath, hdrLutPath);
+                    sdrLutPath, hdrLutPath) { Target = targetInfo.DisplayTarget };
                 if (sdrLutPaths != null) monitor.SdrLuts = new ObservableCollection<string>(sdrLutPaths);
                 if (hdrLutPaths != null) monitor.HdrLuts = new ObservableCollection<string>(hdrLutPaths);
                 _allMonitors.Add(monitor);
@@ -352,12 +357,17 @@ namespace DwmLutGUI
 
         public void ReInject()
         {
+            ReadHdr();
+            _waitingForHdrOff = false;
             Injector.Uninject();
-            if (!Monitors.All(monitor =>
-                    string.IsNullOrEmpty(monitor.SdrLutPath) && string.IsNullOrEmpty(monitor.HdrLutPath)))
+            if (Monitors.Any(monitor => monitor.HasLutToApply))
             {
                 Injector.Inject(Monitors);
                 RouteFullscreenGames();
+            }
+            else
+            {
+                _waitingForHdrOff = Monitors.Any(monitor => !string.IsNullOrEmpty(monitor.SdrLutPath));
             }
 
             _activeConfig = _lastConfig;
@@ -366,8 +376,27 @@ namespace DwmLutGUI
             UpdateActiveStatus();
         }
 
+        private bool ReadHdr()
+        {
+            foreach (var monitor in Monitors)
+            {
+                monitor.IsHdr = HdrDisplay.IsOn(monitor.Target) ?? monitor.IsHdr;
+            }
+
+            var before = _hdrMonitors;
+            _hdrMonitors = string.Join(";", Monitors.Where(x => x.IsHdr).Select(x => x.DevicePath));
+            return _hdrMonitors != before;
+        }
+
+        /// <summary>Takes the SDR LUT off when HDR is turned on, and puts it back after.</summary>
+        private void FollowHdr()
+        {
+            if (ReadHdr() && (IsActive || _waitingForHdrOff)) ReInject();
+        }
+
         public void Uninject()
         {
+            _waitingForHdrOff = false;
             Injector.Uninject();
             UpdateActiveStatus();
         }
@@ -384,7 +413,7 @@ namespace DwmLutGUI
                 }
                 else
                 {
-                    ActiveText = "Inactive";
+                    ActiveText = _waitingForHdrOff ? "Paused while HDR is on" : "Inactive";
                 }
             }
             else
@@ -404,6 +433,7 @@ namespace DwmLutGUI
 
             if (oldState == newState)
             {
+                FollowHdr();
                 return;
             }
 
@@ -416,6 +446,7 @@ namespace DwmLutGUI
         private void DispatcherTimer_Tick(object sender, EventArgs e)
         {
             UpdateActiveStatus();
+            FollowHdr();
         }
 
         private void OnPropertyChanged([CallerMemberName] string name = null)

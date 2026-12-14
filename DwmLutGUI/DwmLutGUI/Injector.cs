@@ -217,7 +217,7 @@ namespace DwmLutGUI
 
                 foreach (var monitor in monitors)
                 {
-                    if (!string.IsNullOrEmpty(monitor.SdrLutPath))
+                    if (!string.IsNullOrEmpty(monitor.SdrLutPath) && !monitor.IsHdr)
                     {
                         var dest = Path.Combine(LutsPath, monitor.Position.Replace(',', '_') + ".cube");
                         CopyOrConvertLut(monitor.SdrLutPath, dest);

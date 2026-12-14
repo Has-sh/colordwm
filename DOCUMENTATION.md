@@ -19,6 +19,7 @@ If you only want to install and use the app, the [README](README.md) is enough.
 | `DwmLutGUI/Injector.cs` | Every part that touches another process: staging paths, permissions, `LoadLibrary` injection, remote calls, unload and cleanup of old versions. |
 | `DwmLutGUI/MainViewModel.cs` | The monitor list, saving `config.xml`, the toggle key. |
 | `DwmLutGUI/FullscreenGames.cs` | Clears and restores the "Disable fullscreen optimizations" setting of games, so they stay on the DWM path. See section 7. |
+| `DwmLutGUI/HdrDisplay.cs` | Asks Windows whether HDR is on for a monitor. The program checks this every second. It takes the SDR LUT off while HDR is on, and puts it back after. |
 | `DwmLutGUI/Analytics.cs` | The optional install counter, the consent flag, the environment override. |
 | `server/` | A small Go service that counts installs and active users. It writes one JSON line per event and keeps no database. |
 
@@ -228,7 +229,7 @@ wants to present. The hook then:
 | `B8G8R8A8_UNORM`, `R8G8B8A8_UNORM`, `*_SRGB`, `R10G10B10A2_UNORM` | 0 | SDR |
 | `R16G16B16A16_FLOAT` | 1 | HDR, FP16 composition |
 
-4. Works out which monitor the context belongs to, and so which LUT to use.
+4. Works out which monitor the context belongs to, and so which LUT to use. An SDR LUT is never used on an FP16 frame. The format alone does not always show HDR: on some PCs HDR arrives as `R10G10B10A2_UNORM` too, so the program also takes the SDR LUT off while Windows reports HDR.
 5. Copies the back buffer into an internal texture if it grew. Caches the render target view, 16 entries. Then draws a full-screen quad for each dirty rectangle with the LUT shader.
 6. Releases everything it took and calls the original Present.
 
