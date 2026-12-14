@@ -29,11 +29,12 @@ namespace DwmLutGUI
             HdrLutPath = hdrLutPath;
         }
 
-        public MonitorData(string devicePath, string sdrLutPath, string hdrLutPath)
+        public MonitorData(string devicePath, string name, string sdrLutPath, string hdrLutPath)
         {
             SdrLuts = new ObservableCollection<string>();
             HdrLuts = new ObservableCollection<string>();
             DevicePath = devicePath;
+            Name = name;
             SdrLutPath = sdrLutPath;
             HdrLutPath = hdrLutPath;
         }

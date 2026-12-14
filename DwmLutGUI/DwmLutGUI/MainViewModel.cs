@@ -25,6 +25,7 @@ namespace DwmLutGUI
         private List<string> _fullscreenPrograms = new List<string>();
 
         private readonly string _configPath;
+        private bool _loadingMonitors;
 
         private bool _configChanged;
         private XElement _lastConfig;
@@ -53,6 +54,10 @@ namespace DwmLutGUI
 
         private void MonitorDataOnStaticPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            // Creating a monitor with a LUT ends up here too. Saving at that point would write
+            // a half-filled list and erase the LUTs of monitors that are not connected.
+            if (_loadingMonitors) return;
+
             OnPropertyChanged(nameof(SdrLutPath));
             OnPropertyChanged(nameof(HdrLutPath));
             SaveConfig();
@@ -98,7 +103,7 @@ namespace DwmLutGUI
                 new XAttribute("fullscreen_games", _fullscreenGames),
                 _allMonitors.Select(x =>
                     new XElement("monitor", new XAttribute("path", x.DevicePath),
-                        new XAttribute("name", x.Name),
+                        x.Name != null ? new XAttribute("name", x.Name) : null,
                         x.SdrLutPath != null ? new XAttribute("sdr_lut", x.SdrLutPath) : null,
                         x.HdrLutPath != null ? new XAttribute("hdr_lut", x.HdrLutPath) : null,
                         x.SdrLuts != null ? new XElement("sdr_luts", x.SdrLuts.Select(s => new XElement("sdr_lut", s))) : null)),
@@ -231,6 +236,19 @@ namespace DwmLutGUI
 
         public void UpdateMonitors()
         {
+            _loadingMonitors = true;
+            try
+            {
+                LoadMonitors();
+            }
+            finally
+            {
+                _loadingMonitors = false;
+            }
+        }
+
+        private void LoadMonitors()
+        {
             var selectedPath = SelectedMonitor?.DevicePath;
             _allMonitors.Clear();
             Monitors.Clear();
@@ -315,7 +333,8 @@ namespace DwmLutGUI
 
                     var sdrLutPaths = monitor.Element("sdr_luts")?.Elements("sdr_lut").Select(x => (string)x).ToList();
                     var hdrLutPaths = monitor.Element("hdr_luts")?.Elements("hdr_lut").Select(x => (string)x).ToList();
-                    var newMonitorData = new MonitorData(path, sdrLutPath, hdrLutPath);
+                    var newMonitorData = new MonitorData(path, (string)monitor.Attribute("name"), sdrLutPath,
+                        hdrLutPath);
                     if (sdrLutPaths != null) newMonitorData.SdrLuts = new ObservableCollection<string>(sdrLutPaths);
                     if (hdrLutPaths != null) newMonitorData.HdrLuts = new ObservableCollection<string>(hdrLutPaths);
                     _allMonitors.Add(newMonitorData);
