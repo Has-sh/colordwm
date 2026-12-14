@@ -1290,7 +1290,10 @@ lutData* GetLUTDataFromCOverlayContext(void* context, bool hdr, int* out_index, 
 		}
 	}
 
-	if (numLuts == 1 && luts[0].isHdr == hdr)
+	// On older builds the position is read without a check and can be wrong, so a single LUT
+	// is used anyway. On 25H2 it is checked against the back buffer. No match there means a
+	// monitor without a LUT, and it must not get the LUT of another one.
+	if (!isWindows11_25h2 && numLuts == 1 && luts[0].isHdr == hdr)
 	{
 		return remember(&luts[0], 0);
 	}
