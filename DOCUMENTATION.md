@@ -20,6 +20,7 @@ If you only want to install and use the app, the [README](README.md) is enough.
 | `DwmLutGUI/MainViewModel.cs` | The monitor list, saving `config.xml`, the toggle key. |
 | `DwmLutGUI/FullscreenGames.cs` | Clears and restores the "Disable fullscreen optimizations" setting of games, so they stay on the DWM path. See section 7. |
 | `DwmLutGUI/HdrDisplay.cs` | Asks Windows whether HDR is on for a monitor. The program checks this every second. It takes the SDR LUT off while HDR is on, and puts it back after. |
+| `DwmLutGUI/RunningInstance.cs` | Keeps the tray icon when the program starts before the taskbar, and shows the window of the running program when it is started a second time. |
 | `DwmLutGUI/Analytics.cs` | The optional install counter, the consent flag, the environment override. |
 | `server/` | A small Go service that counts installs and active users. It writes one JSON line per event and keeps no database. |
 

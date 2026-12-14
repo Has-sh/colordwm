@@ -44,7 +44,7 @@ namespace DwmLutGUI
             {
                 if (Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName).Length > 1)
                 {
-                    MessageBox.Show("Already running!");
+                    if (!RunningInstance.ShowWindow()) MessageBox.Show("Already running!");
                     Close();
                     return;
                 }
@@ -85,16 +85,15 @@ namespace DwmLutGUI
                 }
                 catch { }
 
+                RunningInstance.AllowTaskbarMessage();
+                RunningInstance.WhenStartedAgain(() => Dispatcher.BeginInvoke(new Action(ShowFromTray)));
+
                 var notifyIcon = new NotifyIcon();
                 var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("DwmLutGUI.smile.ico");
                 notifyIcon.Icon = new Icon(stream);
                 notifyIcon.Visible = true;
                 notifyIcon.DoubleClick +=
-                    delegate
-                    {
-                        Show();
-                        WindowState = WindowState.Normal;
-                    };
+                    delegate { ShowFromTray(); };
 
                 var contextMenu = new ContextMenu();
 
@@ -122,6 +121,7 @@ namespace DwmLutGUI
                 _disableAndExitItem.Click += delegate
                 {
                     Disable_Click(null, null);
+                    _isExiting = true;
                     Close();
                 };
 
@@ -170,6 +170,13 @@ namespace DwmLutGUI
                 MessageBox.Show("MainWindow init crash:\n\n" + ex.ToString(), "DwmLutGUI Error");
                 Close();
             }
+        }
+
+        private void ShowFromTray()
+        {
+            Show();
+            WindowState = WindowState.Normal;
+            Activate();
         }
 
         protected override void OnStateChanged(EventArgs e)
